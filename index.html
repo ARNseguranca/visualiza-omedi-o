@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Decibelímetro</title>
+<style>
+:root {
+  --bg:#0f172a; --card:#111827; --muted:#94a3b8; --text:#e5e7eb;
+  --border:#1f2937; --primary:#22c55e; --primary-d:#16a34a;
+}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:linear-gradient(180deg,#0b1220,#0f172a);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial;color:var(--text)}
+.wrap{max-width:1200px;margin:0 auto}
+.card{background:radial-gradient(1200px 400px at 0 -100px,rgba(34,197,94,.12),transparent 50%),var(--card);
+      border:1px solid var(--border);border-radius:16px;padding:22px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+h1{margin:0 0 12px;font-weight:800;letter-spacing:.2px}
+p.lead{margin:0 0 18px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;margin-top:12px}
+th,td{padding:10px;text-align:left;border-bottom:1px solid var(--border)}
+th{background:var(--card);position:sticky;top:0;z-index:1}
+tr:hover{background:rgba(34,197,94,.1)}
+.filter{display:flex;gap:12px;margin:12px 0;flex-wrap:wrap}
+.filter input{flex:1;padding:8px;border-radius:5px;border:1px solid #555;color:#000}
+.btn-pdf{background:var(--primary);border:none;color:#05210f;font-weight:700;cursor:pointer;border-radius:10px;padding:10px 16px;margin-bottom:12px;transition:all .15s}
+.btn-pdf:hover{background:var(--primary-d)}
+button.view-btn{padding:4px 8px;border:none;border-radius:5px;background:var(--primary);color:#000;cursor:pointer;font-weight:bold}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Dashboard Medições</h1>
+    <p class="lead">Visualize todas as medições de decibelímetro, fotos, vídeos, localização e dados do dispositivo.</p>
+
+    <div class="filter">
+      <input type="text" id="filterResponsavel" placeholder="Filtrar por responsável...">
+      <input type="date" id="filterData">
+      <button id="btnPdf" class="btn-pdf">📄 Gerar PDF</button>
+    </div>
+
+    <table id="tblDados">
+      <thead></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+
+<script>
+const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzyDkJkx99eVS8qljQ5Hw4uNTKxuJe80DVF_MySxa3AoJfsZddtziwFCIWfE5BeQa-t/exec';
+const filterResp = document.getElementById('filterResponsavel');
+const filterData = document.getElementById('filterData');
+const tbody = document.querySelector('#tblDados tbody');
+const thead = document.querySelector('#tblDados thead');
+const btnPdf = document.getElementById('btnPdf');
+let allData = [];
+const hiddenColumns = ['Latitude','Longitude'];
+
+// Formata Data/Hora
+function formatDateTime(dt){
+  if(!dt) return '';
+  const d = new Date(dt);
+  if(isNaN(d)) return dt;
+  const pad=n=>n.toString().padStart(2,'0');
+  return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+// Link do Google Maps
+function getMapLink(lat,lng){
+  if(!lat||!lng) return '';
+  return `https://www.google.com/maps?q=${lat},${lng}`;
+}
+
+// Render tabela HTML
+async function fetchData(){
+  tbody.innerHTML='<tr><td colspan="11">Carregando...</td></tr>';
+  try{
+    const resp = await fetch(WEBAPP_URL);
+    const data = await resp.json();
+    if(data.status!=='ok') throw new Error(data.message||'Erro');
+    allData = data.data;
+
+    // Cabeçalho
+    thead.innerHTML='';
+    if(allData.length){
+      const trHead = document.createElement('tr');
+      Object.keys(allData[0]).forEach(k=>{
+        if(!hiddenColumns.includes(k)) trHead.innerHTML += `<th>${k}</th>`;
+      });
+      thead.appendChild(trHead);
+    }
+
+    renderTable(allData);
+
+  }catch(err){
+    tbody.innerHTML=`<tr><td colspan="11">Erro: ${err.message}</td></tr>`;
+  }
+}
+
+// Render tabela
+function renderTable(items){
+  tbody.innerHTML='';
+  items.forEach(i=>{
+    if(filterResp.value && !String(i.Responsável||'').toLowerCase().includes(filterResp.value.toLowerCase())) return;
+    if(filterData.value && !String(i['Timestamp (Servidor)']||'').startsWith(filterData.value)) return;
+
+    const tr=document.createElement('tr');
+    tr.innerHTML = Object.keys(i).map(k=>{
+      if(hiddenColumns.includes(k)) return '';
+      let val = i[k]||'';
+      if(k.toLowerCase().includes('timestamp') || k.toLowerCase().includes('data')){
+        val = formatDateTime(val);
+      } else if(k.toLowerCase().includes('foto')){
+        val = val ? `<button class="view-btn" onclick="window.open('${val}','_blank')">Ver Foto</button>` : '';
+      } else if(k.toLowerCase().includes('vídeo') || k.toLowerCase().includes('video')){
+        val = val ? `<button class="view-btn" onclick="window.open('${val}','_blank')">Ver Vídeo</button>` : '';
+      } else if(k.toLowerCase().includes('mapa')){
+        const link = getMapLink(i['Latitude'], i['Longitude']);
+        val = link ? `<button class="view-btn" onclick="window.open('${link}','_blank')">Ver Mapa</button>` : '';
+      }
+      return `<td>${val}</td>`;
+    }).join('');
+    tbody.appendChild(tr);
+  });
+  if(!tbody.innerHTML) tbody.innerHTML='<tr><td colspan="11">Nenhum registro encontrado</td></tr>';
+}
+
+// Gerar PDF em paisagem com AutoTable e links
+btnPdf.addEventListener('click', ()=>{
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF('l','pt','a4'); // paisagem
+
+  const cols = Object.keys(allData[0]).filter(k=>!hiddenColumns.includes(k));
+  const rows = allData.map(row=>{
+    return cols.map(col=>{
+      if(col.toLowerCase().includes('timestamp') || col.toLowerCase().includes('data')) return formatDateTime(row[col]);
+      if(col.toLowerCase().includes('foto') && row[col]) return {content:'Ver Foto', link: row[col]};
+      if((col.toLowerCase().includes('vídeo') || col.toLowerCase().includes('video')) && row[col]) return {content:'Ver Vídeo', link: row[col]};
+      if(col.toLowerCase().includes('mapa')) return {content:'Ver Mapa', link: getMapLink(row['Latitude'], row['Longitude'])};
+      return row[col]||'';
+    });
+  });
+
+  doc.autoTable({
+    head:[cols],
+    body:rows,
+    startY:40,
+    styles:{fontSize:8},
+    didDrawCell: function(data){
+      if(data.cell.raw && typeof data.cell.raw === 'object' && data.cell.raw.link){
+        doc.textWithLink(data.cell.raw.content, data.cell.x + 2, data.cell.y + 10, {url:data.cell.raw.link});
+        data.cell.text=[]; // limpa o texto original para não sobrepor
+      }
+    }
+  });
+
+  doc.save('relatorio_medições.pdf');
+});
+
+// Filtros
+filterResp.addEventListener('input', ()=>renderTable(allData));
+filterData.addEventListener('change', ()=>renderTable(allData));
+
+fetchData();
+</script>
+</body>
+</html>
